@@ -11575,10 +11575,12 @@ const StoryTab = ({ S, active, viewMode = "frames" }) => {
   const contOn = !!prevSc && isCont(S.bible.transition), aci = !!prevSc && S.bible.transition === "aci";
   const tail = prevSc ? sceneTail(prevSc.id) : null;
   const handoff = contOn && (S.A(prevSc.tailAssetId) || S.A(S.bible.handoffAssetId) || S.A(tail?.id)) || S.A(S.bible.handoffAssetId) || null;
-  const joinRule = (en = S.bible.joinNote?.en) => {
+  const joinRule = (en = S.bible.joinNote?.en, targetScale = "") => {
     if (!aci) return "";
-    const t = tail?.shot, sc = scaleOf(t?.shot_label), loc = [prevSc.plan?.location, prevSc.plan?.time, prevSc.plan?.weather].filter(Boolean).join(", ");
-    return `SCENE JOIN = ANGLE-CHANGE CUT (mandatory): this scene continues the SAME moment as the previous scene with no time gap, in the same place${loc ? ` (${loc})` : ""}, with the same light, outfits, props and positions.${t ? ` The previous scene ended on a ${String(t.shot_label || "shot").toLowerCase()} (${t.camera_note || "eye level"}) showing: ${String(t.image_prompt_en || t.action || "").slice(0, 500)}.${t.state_en ? ` END STATE of the previous scene: ${t.state_en}.` : ""}` : ""} SHOT 1 of this scene is the very next instant seen from a clearly different camera setup: ${REV_SCALE[sc]}${t ? ` (the opposite of the previous ${sc === "mid" ? "medium" : sc} framing)` : ""}, with the camera moved at least 30 degrees while staying on the same side of the 180-degree axis, so every person keeps the same screen side and eyeline. Shot 1 starts exactly from the END STATE (same posture, the same things in the same hands); nothing is re-established and no time is skipped.${joinInstr(en) ? ` ${joinInstr(en)}` : ""}`;
+    const t = tail?.shot;
+    const endState = t?.state_en ? ` Previous end state: ${String(t.state_en).slice(0, 180)}.` : "";
+    const keepScale = targetScale ? ` Keep this shot's locked framing (${String(targetScale).toUpperCase()})` : " Use a clearly different camera angle (>=30°)";
+    return `SCENE JOIN: direct continuation of the previous moment in the same location, lighting, outfits, and 180° axis.${endState}${keepScale}; preserve screen sides and eyelines.${joinInstr(en) ? ` ${joinInstr(en)}` : ""}`;
   };
   const joinNoteEn = async (sig) => {
     const jn = S.bible.joinNote;
@@ -12010,8 +12012,11 @@ PROPS MANIFEST (no other props): ${prNew.map((x) => `${x.name} from shot ${x.fir
     const prevS = prevOv || plan[i - 1];
     const prevB = prevA?.url ? await toB64s(prevA.url, sig) : null;
     const lr = locRefOf(activeSc, s, S.A), locA = lr?.a || null, locA2 = lr?.a2 || null, locB = locA?.url && locA.id !== prevA?.id ? await toB64s(locA.url, sig) : null, locB2 = locA2?.url && locA2.id !== prevA?.id && locA2.id !== locA?.id ? await toB64s(locA2.url, sig) : null;
+    const shotScaleEarly = detectShotScale(s);
+    const isCloseEarly = shotScaleEarly === "ecu" || shotScaleEarly === "cu" || shotScaleEarly === "mcu";
     let sameLocPrevB = null;
-    if (i === 0 && !opt2.tail && !prevB && activeSc?.loc?.id) {
+    /* V72.6 Fix: Temiz mekan paftasi (locB) varsa onceki sahnenin karakter yuzu iceren karesini referans olarak ekleme (yuz sapmasi zincirini onler). */
+    if (i === 0 && !opt2.tail && !prevB && !locB && activeSc?.loc?.id) {
       const scIdx = (S.scenes || []).findIndex((x) => x.id === activeSc.id);
       if (scIdx > 0) {
         const sameLocPrev = (S.scenes || []).slice(0, scIdx).reverse().find((x) => x.loc?.id && x.loc.id === activeSc.loc.id && x.masterAssetId && S.A(x.masterAssetId)?.url);
@@ -12022,7 +12027,7 @@ PROPS MANIFEST (no other props): ${prNew.map((x) => `${x.name} from shot ${x.fir
       }
     }
     const LOC_TXT = lr ? locRefText(lr) : "";
-    const joinOn = i === 0 && aci && !!handoff?.url && !opt2.tail;
+    const joinOn = i === 0 && aci && !!handoff?.url && !opt2.tail && !(isCloseEarly && locB);
     const masterClash = !!locB && !!opt2.look && opt2.look.id === S.bible.masterAssetId && (S.bible.masterLocId !== S.bible.locAssetId || lr?.kind === "route");
     const lookSrc = joinOn ? handoff : masterClash ? null : opt2.look;
     const lookB = (!prevB || joinOn) && lookSrc?.url && lookSrc.id !== prevA?.id ? await toB64s(lookSrc.url, sig) : null;
@@ -12069,45 +12074,23 @@ PROPS MANIFEST (no other props): ${prNew.map((x) => `${x.name} from shot ${x.fir
     const needsLivingCrowd = !noExtrasOverride && activeSc?.loc?.figMode !== "empty" && (!!(activeSc?.loc?.extrasEn || activeSc?.loc?.extrasTr) || activeSc?.loc?.figMode === "crowded" || POPULATED_VENUE_RX.test(locCrowdHay));
     const crowdDetail = String(activeSc?.loc?.extrasEn || activeSc?.loc?.extrasTr || "natural, candid venue patrons/passers-by seated, standing, chatting, and moving naturally in the midground and background").trim();
     const framingLock = isTightShot
-      ? "[MANDATORY CLOSE-UP FRAMING LOCK: Tight Close-Up (head & shoulders ONLY). Subject's face fills 45-65% of frame height with crisp facial detail. Strictly DO NOT pull camera back to a medium or wide shot. Lower body, legs, footwear, floor, ceiling, and wide room geometry are completely OUT OF FRAME.] "
+      ? "[TIGHT CLOSE-UP LOCK: Head & shoulders only; faces fill 45-65% of frame height with crisp detail. Lower body and floor out of frame.] "
       : isMcuShot
-      ? "[MANDATORY MEDIUM CLOSE-UP FRAMING LOCK: Chest-up Medium Close-Up ONLY. Subject's face and upper torso dominate the frame with shallow-DOF background bokeh. Strictly DO NOT pull camera back to full-body or wide shot. Lower body, footwear, and floor are OUT OF FRAME.] "
+      ? "[MEDIUM CLOSE-UP LOCK: Chest-up only; faces and upper torsos dominate with shallow-DOF bokeh. Lower body and floor out of frame.] "
       : "";
-    const livingWorldLock = isTightShot
-      ? (needsLivingCrowd ? ` BACKGROUND CROWD CONTINUITY (DO NOT MAKE ROOM EMPTY): Even in this tight close-up, keep 2-3 softly blurred, heavily out-of-focus standing guest silhouettes (${crowdDetail.slice(0, 100)}) visible in the deep background bokeh so the room remains populated while keeping foreground faces large and razor-sharp.` : "")
-      : isMcuShot
-      ? (needsLivingCrowd ? ` BACKGROUND CROWD CONTINUITY (DO NOT MAKE ROOM EMPTY): Keep 2-4 softly blurred, out-of-focus standing venue guests/bystanders (${crowdDetail.slice(0, 120)}) visible in the deep background bokeh; NEVER render an empty room behind the main cast while keeping foreground subjects large and razor-sharp.` : "")
-      : needsLivingCrowd
-      ? ` EMPTY-PLATE OVERRIDE · POPULATE LIVING WORLD: Attached location plate is empty by design — DO NOT keep the frame empty; populate midground/background with out-of-focus candid extras (${crowdDetail.slice(0, 180)}), keeping main cast sharp in foreground.`
+    const livingWorldLock = needsLivingCrowd
+      ? (isCloseFraming
+        ? ` BACKGROUND EXTRAS: keep 2-3 softly blurred guests in deep background bokeh while keeping foreground faces razor-sharp.`
+        : ` BACKGROUND EXTRAS: populate background margins with softly out-of-focus candid extras (${crowdDetail.slice(0, 120)}), keeping main cast sharp.`)
       : "";
-    const perfAnchors = (() => {
-      try {
-        const vn = lsGet("prep.voiceNotes.v80", {}) || {};
-        const sm = lsGet("prep.storyMeta.v10", null);
-        const cList = Array.isArray(opt2.sceneCast) && opt2.sceneCast.length ? opt2.sceneCast : sceneCastOf(activeSc);
-        const behLines = cList.map((c) => {
-          const bTxt = String(vn?.[c.id]?.behavior || "").trim();
-          return bTxt ? `${c.ad}: ${bTxt}` : "";
-        }).filter(Boolean);
-        const ksLines = Array.isArray(sm?.knowledge_state)
-          ? sm.knowledge_state.slice(0, 3).map((ks) => typeof ks === "string" ? ks : [ks?.who || ks?.character || ks?.name, ks?.knows_tr || ks?.knows || ks?.state_tr || ks?.state].filter(Boolean).join(": ")).filter(Boolean)
-          : [];
-        const parts = [];
-        if (behLines.length) parts.push(`DEMEANOR: ${behLines.join(" | ")}.`);
-        if (ksLines.length) parts.push(`SUBTEXT: ${ksLines.join(" | ")}.`);
-        return parts.length ? ` ${parts.join(" ")}` : "";
-      } catch (_) {
-        return "";
-      }
-    })();
+    /* V72.6 Fix: Görsel modele faydası olmayan Türkçe alt-metin/hikâye notları (DEMEANOR/SUBTEXT) prompttan çıkarıldı. */
+    const perfAnchors = "";
     const effectiveWardrobe = isCloseFraming
       ? trimWardrobeForCloseUp(wardrobeNow(), hasOutfitRef)
-      : (hasOutfitRef ? "Match exact outfits from the attached Outfit Reference Card (do not invent or alter clothing)." : wardrobeNow());
-    const spatialCue = isTightShot
-      ? `LIGHTING & MOOD: ${atmoLockOf(activeSc) || "match scene lighting and color grade"}; heavy shallow-DOF background bokeh.`
-      : isMcuShot
-      ? `LIGHTING & MOOD: ${atmoLockOf(activeSc) || "match scene lighting and color grade"}; tight chest-up framing with shallow-DOF background bokeh.`
-      : "SPATIAL CONTINUITY: match set architecture, lighting, and time of day from the attached location plate; position characters strictly per this shot's framing.";
+      : (hasOutfitRef ? "Match exact outfits from attached Outfit Reference Card." : wardrobeNow());
+    const spatialCue = isCloseFraming
+      ? `LIGHTING: match attached set lighting and color grade with shallow-DOF bokeh.`
+      : "SET: match architecture and lighting from attached location plate.";
     const p = `${framingLock}[PANEL ${pad(s.order || (opt2.tail ? 2 : i + 1))}${panelMeta ? ` · ${panelMeta}` : ""}] ${s.image_prompt_en || s.action}.${s.camera_note ? ` CAMERA: ${s.camera_note}.` : ""}${facingDir ? ` ${facingDir}` : ""}${s.state_en ? ` STATE: ${s.state_en}.` : ""}${s.director_note ? ` DIRECTOR: ${s.director_note}.` : ""}${s.carry_note ? ` CONTINUITY: ${s.carry_note}.` : ""}${s.audit_note ? ` FIX: ${s.audit_note}.` : ""} ASPECT: ${(S.bible?.ratio && S.bible.ratio !== "any") ? S.bible.ratio : (S.bible?.recRatio && S.bible.recRatio !== "any" ? S.bible.recRatio : frameRatio)}. ${facesRule} ${spatialCue}${livingWorldLock}${perfAnchors} OUTFIT LOCK: ${effectiveWardrobe}`;
     const anchorA = i > 0 && okOf(0) ? startOf(0) : null;
     const anchorB = anchorA?.url && anchorA.id !== prevA?.id ? await toB64s(anchorA.url, sig) : null;
@@ -12167,7 +12150,7 @@ PROPS MANIFEST (no other props): ${prNew.map((x) => `${x.name} from shot ${x.fir
     const vehGeomLock = (S.bible?.loc?.kind === "vehicle" || IN_VEHICLE_SHOT_RX.test(`${s?.image_prompt_en || ""} ${s?.action || ""}`)) ? VEHICLE_INTERIOR_GEOMETRY_RULE : "";
     const activeCast = Array.isArray(opt2.sceneCast) && opt2.sceneCast.length ? opt2.sceneCast : sceneCastOf(S.bible);
     const antiCloneLock = activeCast.length >= 2 ? `DISTINCT CAST (${activeCast.map((c) => c.ad).join(" & ")}): bind each person strictly to their own [REF-ID]; zero face blending or cloning.` : "";
-    const p2 = [p, vehGeomLock, (refs?.length ? "" : faceLock(activeCast)), antiCloneLock, camChange, progress, i === 0 && !opt2.tail ? aci ? joinRule() : joinInstr() : "", note, S.continuityBible({ skipWardrobe: true, wardrobe: effectiveWardrobe, props: isTightShot ? "" : propsLine(), compactProps: propRefsB.length > 0, skipExtras: noExtrasOverride || isCloseFraming, isTail: !!opt2.tail, activeFacing, shotScale, hasLocRef: !!locB && !isTightShot, skipDupFields: true }), i === 0 && !isTightShot && lookLine() ? lookLine() : "", i === 0 && !isTightShot ? spineLine() : "", nextB ? "NEXT FRAME ref attached: lead smoothly into it." : ""].filter(Boolean).join(" ");
+    const p2 = [p, vehGeomLock, (refs?.length ? "" : faceLock(activeCast)), antiCloneLock, camChange, progress, i === 0 && !opt2.tail ? aci ? joinRule(S.bible.joinNote?.en, shotScale) : joinInstr() : "", note, S.continuityBible({ skipWardrobe: true, wardrobe: effectiveWardrobe, props: isTightShot ? "" : propsLine(), compactProps: propRefsB.length > 0, skipExtras: noExtrasOverride || isCloseFraming, isTail: !!opt2.tail, activeFacing, shotScale, hasLocRef: !!locB && !isTightShot, skipDupFields: true, compactStill: true }), nextB ? "NEXT FRAME ref attached: lead smoothly into it." : ""].filter(Boolean).join(" ");
     const extraRefs = [
       anchorB && { ...anchorB, text: "SCENE ANCHOR = the approved frame 01 of this same scene. The room, furniture, props, light, time of day, every outfit and where each person sits or stands are established in it and must stay IDENTICAL in this panel; only the camera position and the action of this panel change. Never copy its framing. The people in it are NOT an identity source: faces come only from the IDENTITY REFERENCE sheets." },
       /* V69.1: opt2.tail (Son Kare) için OPENING FRAME doğrudan piksel referansı olarak verilmez; aksi halde model ilk kareyi birebir klonlar. Mekân, kıyafet ve yüz DNA paftaları sürekliliği sağlar. */
@@ -13330,12 +13313,12 @@ CAST: ${S.cast.map((c) => c.ad).join(", ")}`;
       const planModeObj = planModeOf(sc);
       const needEnd = planModeObj?.kind === "firstlast";
       const scCast = sceneCastOf(sc);
-      const castTxt = scCast.map((c) => `${c.ad || c.name} (${c.sex === "male" ? "male" : "female"}): ${c.dna || c.not || ""}`).join("; ");
+      const castTxt = scCast.map((c) => `${c.ad || c.name} (${c.sex === "male" ? "male" : "female"}): ${c.dna || c.not || ""}${c.ageLook ? ` | AGE/SKIN LOCK: ${c.ageLook}` : ""}`).join("; ");
       const sysStill = `You are an Oscar-caliber Director of Photography & Master Still Frame Cinematographer (thinking in motivated practical light, atmospheric depth, foreground framing devices, authentic lens compression, and emotional composition — never flat stock-photo framing).
-Given a VIDEO PROMPT (which describes motion over time), extract the EXACT FROZEN STILL PHOTOGRAPH REFERENCE PROMPT for the opening instant (t=0.0s) so the image model renders a razor-sharp, single-frame starting keyframe.
+Given a VIDEO PROMPT (which describes motion over time), extract a CONCISE, HIGH-SIGNAL FROZEN STILL PHOTOGRAPH REFERENCE PROMPT (~700-1100 chars) for the opening instant (t=0.0s) so the image model renders a razor-sharp, single-frame starting keyframe.
 STRICT STILL-PHOTOGRAPH RULE (NO VIDEO LANGUAGE): NEVER write camera-movement verbs or temporal video phrasing ("slow push-in", "dolly in", "tracking shot", "panning", "tilting", "zooming", "camera glides", "moves toward", "then turns"). Describe ONLY a single frozen photographic instant: camera angle/lens/framing, static frozen posture, facial expression, wardrobe, spatial placement, and lighting.
 ${needEnd ? `Also extract end_prompt_en for the EXACT final resting instant (t=${sc.sceneSec || 8}s) of the same continuous shot. MANDATORY SPATIO-TEMPORAL KINEMATIC DELTA: Calculate the real physical distance covered during this ${sc.sceneSec || 8}s plan (e.g., walking ~1.2m/s over 5s = ~6m of travel). Frame 1 (t=0.0s) MUST leave full spatial runway (subjects further back in mid-stride/pre-action, destination landmark clearly smaller/distant in background); Frame 2 (t=${sc.sceneSec || 8}s) MUST show unmistakable >=35% visual/positional/scale progression (subjects arrived at destination, final stopped/completed posture, destination landmark visibly larger/closer in frame). NEVER write near-identical descriptions for start_prompt_en and end_prompt_en!` : ""}
-CRITICAL CAST ACCURACY: Include ONLY the characters listed in CAST for this plan (${scCast.map((c) => c.ad).join(", ") || "none"}). ${scCast.length >= 2 ? "Describe EACH character's distinct face, hair, position (viewer-left vs viewer-right), and exact outfit separately so the image model never clones or swaps faces." : "This is a solo shot — NEVER introduce other cast members."}
+CRITICAL CAST ACCURACY & FACIAL DNA LOCK: Include ONLY the characters listed in CAST for this plan (${scCast.map((c) => c.ad).join(", ") || "none"}). NEVER omit, genericize, or soften distinctive facial identity markers from CAST DNA (exact hairline/receding temples, face shape, eyes, nose, ears, facial hair, and AGE/SKIN LOCK) — keep those identity anchors intact for every character in the shot. ${scCast.length >= 2 ? "Describe EACH character's distinct face, hair, position (viewer-left vs viewer-right), and exact outfit separately so the image model never clones or swaps faces." : "This is a solo shot — NEVER introduce other cast members."}
 STRICT PROP STATE LOCK: Obey STATE LEDGER at t=0.0s! NEVER put a prop from HERO PROPS in a character's hands if STATE LEDGER says hands are empty ("eller boş") or the prop has not entered yet at t=0.0s.
 STRICT 180° AXIS, POSTURE & SEPARATE-APARTMENT LOCK: Strictly obey BLOCKING (viewer-left vs viewer-right) and PREVIOUS PLAN CLOSING STATE posture (standing vs sitting) — never flip screen sides or teleport posture. CRITICAL SPATIAL SEPARATION: If one character is watching another across a street or from an opposite building/window, NEVER place both characters inside the same room! The observer stays in their own dark/lit room in the foreground while the observed person appears ONLY as a distant, smaller figure framed inside the exterior window of the opposite building across the street outside (separated by window glass, street air, and brick facade).
 STRICT ARCHITECTURAL DNA & TIME LOCK: Preserve exact location materials, railings, flooring, camera angle, and time-of-day lighting from LOCATION + ARCHITECTURAL DNA + ATMOSPHERE LOCK.
@@ -17102,12 +17085,14 @@ CURRENT PROMPT: ${a.prompt}`, [base], false, spatialSys, sig);
     const atmoClean = atmoLockOf(bible);
     const tl = [atmoClean || p.time || m.time || "", m.lighting || bible.loc?.colorBridgeEn || "", sm.light_direction && `light from ${sm.light_direction}`].filter(Boolean);
     const style = RULES.styleOf(cast);
-    if (extra.skipDupFields && isClose) {
+    if (extra.compactStill || (extra.skipDupFields && isClose)) {
+      const cc = bible.castLock?.ids?.length ? bible.castLock.ids.map((id) => chars.find((c) => c.id === id)).filter(Boolean) : cast;
       return [
-        "COMPACT CLOSE-UP CONTINUITY:",
-        tl.length && `- LIGHT & GRADE: ${tl.join(", ")}.`,
-        `- STYLE: ${style}, natural 35mm shallow-DOF cinema lens.`,
-        extra.props && `- VISIBLE PROP: ${extra.props}`,
+        "CONTINUITY:",
+        tl.length && `- LIGHT: ${tl.join(", ")}.`,
+        `- STYLE: ${style}, 35mm cinema lens.`,
+        !isClose && cc.length >= 2 && heightLine(cc) && `- ${heightLine(cc)}`,
+        extra.props && `- PROP: ${extra.props}`,
         (bible.castLock?.ids?.length || bible.castLock?.free?.length) && `- CAST: ${[bible.castLock.ids?.length ? bible.castLock.ids.map((id) => chars.find((c) => c.id === id)?.ad || id).join(", ") : "", ...(bible.castLock.free || [])].filter(Boolean).join(" + ")}.`
       ].filter(Boolean).join("\n");
     }
