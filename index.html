@@ -5293,6 +5293,18 @@ const safeWardrobeForImage = (txt) => {
   return s.replace(/\s{2,}/g, " ").trim();
 };
 
+const stripEmptySetClauses = (txt) => String(txt || "")
+  .replace(/(?:,\s*|\.\s*|\s+)?\b(?:absolutely\s+|completely\s+|strictly\s+)?(?:no\s+(?:people|humans|persons|figures|characters|actors|crowd|dancers|extras|passersby|pedestrians)|empty\s+of\s+people|devoid\s+of\s+people|unoccupied\s+by\s+people)\b[^.,;\n]*/gi, "")
+  .replace(/\.{2,}/g, ".")
+  .replace(/,\s*\./g, ".")
+  .replace(/\s{2,}/g, " ")
+  .trim();
+
+const cleanTrScriptGlitch = (txt) => String(txt || "")
+  .replace(/[\u0590-\u05FF\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]+/g, "")
+  .replace(/\s{2,}/g, " ")
+  .trim();
+
 const LOC_360_BLUEPRINT_SYS = `You are a master film production designer and 3D architectural set supervisor.
 Before any camera angle is photographed, you MUST imagine the COMPLETE 360-degree physical space from its exact center point so all 4 views (front 0°, back 180°, left 90° CCW, right 90° CW) belong to the EXACT SAME room/location with zero geometric contradictions.
 CRITICAL GEOMETRY RULES:
@@ -5301,6 +5313,7 @@ CRITICAL GEOMETRY RULES:
 - "back": What the camera sees turning 180° AROUND from the exact center — showing the opposite wall/exit/entrance/backstage (never copy front!).
 - "left": What the camera sees turning 90° LEFT (counterclockwise) from the exact center — facing PERPENDICULARLY at the LEFT wall! If the set is a runway, corridor, hall, or street, the runway/corridor MUST run HORIZONTALLY left-to-right across the foreground while the camera looks straight at the left wall/seating/facade — NEVER looking down the center vanishing point!
 - "right": What the camera sees turning 90° RIGHT (clockwise) from the exact center — facing PERPENDICULARLY at the RIGHT wall! The runway/corridor runs HORIZONTALLY across the foreground while the camera looks straight at the right wall/seating/facade — NEVER looking down the center vanishing point!
+- ARCHITECTURE ONLY (NO EMPTY-SET PHRASES): Describe ONLY architecture, surfaces, furniture, props, and lighting — NEVER write "no people", "absolutely no people", or "empty of people" inside shared_dna/front/back/left/right (empty-plate rules are added separately only during empty-set plate generation).
 Return ONLY valid JSON: {"shared_dna":"...","front":"...","back":"...","left":"...","right":"..."}`;
 
 const planLoc360 = async (locEn, scenario, atmo, figNote, sig) => {
@@ -5313,11 +5326,11 @@ Design the locked 360-degree architectural blueprint (shared_dna + front 0° + b
     const r = await callGemini(prompt, true, LOC_360_BLUEPRINT_SYS, sig);
     if (r && (r.front || r.left || r.right || r.back)) {
       return {
-        shared_dna: String(r.shared_dna || "").trim(),
-        front: String(r.front || "").trim(),
-        back: String(r.back || "").trim(),
-        left: String(r.left || "").trim(),
-        right: String(r.right || "").trim()
+        shared_dna: stripEmptySetClauses(r.shared_dna),
+        front: stripEmptySetClauses(r.front),
+        back: stripEmptySetClauses(r.back),
+        left: stripEmptySetClauses(r.left),
+        right: stripEmptySetClauses(r.right)
       };
     }
   } catch (e) {
@@ -5426,7 +5439,8 @@ const WardrobeBoxes = ({ S, b }) => {
       return;
     }
     if ((bRef.current.wardrobeText || "") !== t0) return;
-    S.setWdTr((d) => ({ ...d, ...r.tr }));
+    const cleanTrObj = Object.fromEntries(Object.entries(r.tr || {}).map(([k, v]) => [k, cleanTrScriptGlitch(v)]).filter(([, v]) => v));
+    S.setWdTr((d) => ({ ...d, ...cleanTrObj }));
     S.patchScene({ wardrobeText: r.wt, wardrobeLocked: true, wdF: { text: r.wt, by: r.by } }, bb.id);
     if (fill) S.notify(r.n ? `${r.n} kutu tamamlandı. Kıyafet kartı ve ana görsel eski kıyafetle üretildiyse yenileyin.` : "Tamamlanacak kutu bulunamadı.");
   });
@@ -8624,7 +8638,7 @@ DETAILED SCRIPT ADAPTATION MODE (MANDATORY):
 MANDATORY RULES:
 1. FLEXIBLE ATOMIC DURATION MATH: Each plan "seconds" MUST be between min_sec and max_sec (NEVER exceed max_sec!). NEVER force every plan to 15s with 3 angles & 3 characters — prefer clean 4–6s "atomic_solo" / "detail_insert" plans for dialogue/reactions/details, 7–10s "flow" plans for continuous actions, and 11–15s "locked_first_frame" ONLY when a continuous wide/single-take flow genuinely benefits from it. If a fixed total_sec is requested, the sum of all "seconds" MUST equal total_sec; if total_sec is AUTO, pick the natural cinematic total duration.
 2. DISTINCT LOCATIONS & CLIMATE ZONES: Assign distinct location_id ("M1", "M2", ...) whenever plans occur in different physical spaces OR different climate/geography stages of a road trip (e.g., foggy mountain forest vs. arid steppe vs. coastal tunnel vs. sunny beach — NEVER cram 3 different climates/regions into one single route location!). Give each distinct location a clear "location_hint_tr" WITHOUT parking hero vehicles inside exterior location descriptions.
-3. CAST, MASTER DIRECTOR COVERAGE & LHD VEHICLE BLOCKING: In "cast_ids", list ONLY the character IDs who appear in that plan. ${DIRECTOR_CUT_GRAMMAR} In "blocking_tr", specify exact viewer-space left-to-right screen order when 2+ actors appear. ${VEHICLE_INTERIOR_GEOMETRY_RULE}
+3. CAST, MASTER DIRECTOR COVERAGE & LHD VEHICLE BLOCKING: In "cast_ids", list ONLY the character IDs who appear in that plan. ${DIRECTOR_CUT_GRAMMAR} In "blocking_tr", specify exact viewer-space left-to-right screen order when 2+ actors appear — AND LOCK THAT EXACT viewer-left / viewer-right ORDER ACROSS ALL CONSECUTIVE PLANS IN THE SAME location_id (never silently flip left/right on a hard cut "kesme" unless an explicit on-screen physical cross or 180° turn is staged!). ${VEHICLE_INTERIOR_GEOMETRY_RULE}
 4. MOOD: Pick "mood" from: "calm" | "dynamic" | "tense" | "epic" | "romantic" | "fashion".
 5. FORMAT: For "series", end on a hook; for "short", build giriş -> gelişme -> doruk -> sonuç.
 6. ECONOMICAL CAMERA DIRECTION MAP ("location_angle"): For EVERY plan, pick "location_angle" from "front" | "back" | "left" | "right" ONLY when the story genuinely needs that angle. Most short scenes need ONLY 1 angle ("front") or at most 2 angles ("front" + "back" for a reverse shot / conversation). NEVER force 3 or 4 angles just for variety — every extra angle costs an extra location plate!
@@ -8641,7 +8655,7 @@ MANDATORY RULES:
    - 180° AXIS & PROP STATE LEDGER: "state_ledger_tr" MUST explicitly lock (a) each character's posture (ayakta/oturuyor), (b) screen side (viewer-left vs viewer-right — keep consistent across consecutive shots in the same location, NO 180° axis flips!), and (c) exact prop ownership ("eller boş" when empty; a prop can ONLY be held AFTER it enters on screen).
    - SILENT STORYTELLING (PER-SCENE!): Set "is_silent": true on EVERY individual scene where visual gaze, breath, tension, or silent observation tells the beat better WITHOUT speech (and "is_silent": false ONLY on scenes with actual spoken dialogue).
 12. MASTER SPECIALIST FIELDS & SPATIAL SEPARATION (MANDATORY):
-   - For EVERY scene in "scenes", you MUST output: "shot_scale" ("ECU"|"CU"|"MCU"|"MS"|"WS"|"OTS"|"POV" — vary scales across consecutive plans!), "camera_move" ("static"|"slow push-in"|"pull-out"|"track"|"pan"|"handheld"), "framing_device_en" (concrete foreground frame like "through parted curtains and window frame", "mirror reflection", "over foreground shoulder silhouette", or ""), "is_silent" (boolean per scene), "audio_cue_tr" (tactile Turkish foley/ambience/room-tone intent), and "director_subtext_tr" (1 short Turkish sentence of unspoken psychological subtext).
+   - For EVERY scene in "scenes", you MUST output: "shot_scale" ("ECU"|"CU"|"MCU"|"MS"|"WS"|"OTS"|"POV" — vary scales across consecutive plans!), "camera_move" ("static"|"slow push-in"|"pull-out"|"track"|"pan"|"handheld"), "framing_device_en" (concrete foreground frame like "through parted curtains and window frame", "mirror reflection", "over foreground shoulder silhouette", or ""), "is_silent" (boolean per scene), "audio_cue_tr" (tactile Turkish foley, footsteps, ambience, music, and room tone ONLY — NEVER put spoken dialogue lines in audio_cue_tr!), and "director_subtext_tr" (1 short Turkish sentence of unspoken psychological subtext). If STORY contains a specific quoted spoken line for a scene, keep that EXACT Turkish line verbatim inside double quotes in "story_tr" so all downstream shots and video prompts use the same dialogue.
    - ACROSS-THE-STREET / SEPARATE-SPACE RULE: When Character A watches Character B from an opposite building/window, NEVER stage both inside the same room! Use separate intercut plans (A-B-A-B) OR explicitly state in blocking_tr that Character B is a distant figure seen ONLY through the exterior window of the opposite building across the street.
    - NO CROSS-LOCATION first_last: NEVER assign recommended_video_mode="first_last" to a plan that jumps between two different spaces (e.g., indoor mirror to outdoor falling flowerpot); split location cuts into separate consecutive plans!
    - ONE OUTFIT PER look_id (STRICT): Whenever ANY character changes clothing across the story (e.g., Night-1 bathrobe/towel -> Day street outfit -> Night-2 lounge dress/hoodie), you MUST assign a SEPARATE look_id ("L1", "L2", "L3", "L4"...)! NEVER reuse one look_id across two different outfits!
@@ -8789,7 +8803,7 @@ ${stageAScenes.map((s, i) => `${i + 1}. "${s.title_tr}" | look_id=${s.look_id ||
         if (ONE_PIECE_RE.test(f.top) && f.bottom) f.bottom = "";
         by[c.id] = f;
         for (const [k] of WD_FIELDS) {
-          const trClean = cleanOneGarment(trObj?.[k]);
+          const trClean = cleanTrScriptGlitch(cleanOneGarment(trObj?.[k]));
           if (f[k] && trClean) prepTrMap[f[k]] = trClean;
         }
       }
@@ -11513,7 +11527,7 @@ const StoryTab = ({ S, active, viewMode = "frames" }) => {
     const rec = String(sc?.recVideoMode || "");
     const scCastCount = (sc?.castLock?.ids?.length) || (S.cast?.length || 0);
     if (strat === "detail_insert") return pickKind("first") || pModes[0];
-    if (pm === "IS" || rec === "first_last" || strat === "dual_frame") return pickKind("firstlast") || pickKind("first") || pModes[0];
+    if (pm === "IS" || rec === "first_last" || strat === "dual_frame" || sc?.endAssetId) return pickKind("firstlast") || pickKind("first") || pModes[0];
     if (pm === "IO_IK" || strat === "ingredients" || (rec === "minimal_ref" && scCastCount >= 2)) {
       return pickKind("ref") || pickKind("first") || pModes[0];
     }
@@ -11523,10 +11537,17 @@ const StoryTab = ({ S, active, viewMode = "frames" }) => {
     return pickKind("first") || pModes[0];
   };
   const isGlobalAutoMode = !modes[plat.id] || modes[plat.id] === "auto";
-  const rawModeId = S.bible.vmode?.[plat.id] ?? modes[plat.id];
-  const mode = (rawModeId === "auto" || !rawModeId)
-    ? (resolveAutoVideoMode(S.bible, plat) || plat.modes[0])
-    : (plat.modes.find((m) => m.id === rawModeId) || plat.modes[0]);
+  const planModeOf = (sc) => {
+    if (sc?.vmodeOverride?.[plat.id]) {
+      const ov = plat.modes.find((m) => m.id === sc.vmodeOverride[plat.id]);
+      if (ov) return ov;
+    }
+    if (isGlobalAutoMode) return resolveAutoVideoMode(sc, plat) || plat.modes[0];
+    const rawId = sc?.vmode?.[plat.id] ?? modes[plat.id];
+    if (!rawId || rawId === "auto") return resolveAutoVideoMode(sc, plat) || plat.modes[0];
+    return plat.modes.find((m) => m.id === rawId) || plat.modes[0];
+  };
+  const mode = planModeOf(S.bible);
   const setModeId = (id) => {
     setModes((x) => ({ ...x, [plat.id]: id }));
     S.patchScene({ vmode: { ...S.bible.vmode || {}, [plat.id]: id === "auto" ? resolveAutoVideoMode(S.bible, plat).id : id } });
@@ -11549,6 +11570,12 @@ const StoryTab = ({ S, active, viewMode = "frames" }) => {
     return plat.modes.find((m) => m.kind === kind) || null;
   };
   const syncMode = (n) => {
+    if (S.bible.vmodeOverride?.[plat.id]) return planModeOf(S.bible);
+    if (isGlobalAutoMode || S.bible.recVideoMode === "first_last" || S.bible.prodMode === "IS" || S.bible.endAssetId) {
+      const autoM = resolveAutoVideoMode(S.bible, plat);
+      if (autoM && S.bible.vmode?.[plat.id] !== autoM.id) S.patchScene({ vmode: { ...S.bible.vmode || {}, [plat.id]: autoM.id } });
+      return autoM;
+    }
     const m = modeForCount(n);
     if (m && S.bible.vmode?.[plat.id] !== m.id) S.patchScene({ vmode: { ...S.bible.vmode || {}, [plat.id]: m.id } });
     return m;
@@ -12688,7 +12715,14 @@ PROPS MANIFEST (no other props): ${prNew.map((x) => `${x.name} from shot ${x.fir
     const o = S.A(ovr[ovKey(g.k)]?.last);
     if (o) return o;
     const f = segFrames(g), first = firstOf(g);
-    const cand = g.toNext === "devam" && segs[g.k + 1] ? firstOf(segs[g.k + 1]) : f.length > 1 ? f.at(-1).a : null;
+    let cand = g.toNext === "devam" && segs[g.k + 1] ? firstOf(segs[g.k + 1]) : f.length > 1 ? f.at(-1).a : null;
+    if (!cand && g.k === segs.length - 1) {
+      const livePlan = scenePeek("story.plan", sid, []) || [];
+      const liveCells = scenePeek("story.cells.v38", sid, {}) || {};
+      const lastIdx = Array.isArray(g.idx) && g.idx.length ? g.idx[g.idx.length - 1] : 0;
+      const lastCid = livePlan[lastIdx]?.cid || `i${lastIdx}`;
+      cand = S.A(S.bible.endAssetId) || S.A(liveCells[lastCid]?.endId) || S.A(liveCells[livePlan[0]?.cid || "i0"]?.endId) || null;
+    }
     return cand && cand.id !== first?.id ? cand : null;
   };
   const isSheetA = (a) => !!a && (a.isSheet || a.tag === "SB-SHEET");
@@ -12807,7 +12841,7 @@ OUTFIT LOCK (must stay identical): ${lock}`, [base], false, SYS.next, sig);
       typeof S.bible.blocking === "string" && S.bible.blocking.trim() && `CURRENT PLAN BLOCKING & 180° AXIS (LOCKED — NEVER flip viewer-left/viewer-right): ${S.bible.blocking.trim()}`,
       S.bible.episode?.opens && `OPENING HANDOFF (t=0.0s): ${S.bible.episode.opens}`,
       S.bible.episode?.closes && `CLOSING HANDOFF (t=end): ${S.bible.episode.closes}`,
-      S.bible.loc?.blueprint360?.shared_dna && `LOCKED LOCATION ARCHITECTURAL DNA: ${S.bible.loc.blueprint360.shared_dna}`,
+      S.bible.loc?.blueprint360?.shared_dna && `LOCKED LOCATION ARCHITECTURAL DNA: ${stripEmptySetClauses(S.bible.loc.blueprint360.shared_dna)}`,
       S.bible.cameraLock?.shotScale && `DOP CAMERA LOCK (MANDATORY): scale=${S.bible.cameraLock.shotScale} | move=${S.bible.cameraLock.cameraMove || "static"}${S.bible.cameraLock.framingDevice ? ` | framing=${S.bible.cameraLock.framingDevice}` : ""}`,
       S.bible.directorSubtext && `DIRECTOR SUBTEXT & EMOTIONAL UNDERCURRENT: ${S.bible.directorSubtext}`,
       S.bible.audioCue && `SOUND DESIGNER FOLEY & AMBIENCE INTENT: ${S.bible.audioCue}`,
@@ -12852,7 +12886,7 @@ Rules:
 - Obey the MODE and the exact clip duration. Cover 00:00 to the end of the clip with timecoded beats and no gaps; for each beat give framing, camera move, action and expression.
 - Language: prompt_en is entirely in English. Only the words spoken inside quotes use the requested dialogue language; the speaker tag and tone stay English, e.g. LENA (sadly): "Bitmeyecek gibi...". Never put Turkish words outside the quotes.
 - The image numbers in IMAGES are only for you. Never write "Image 1", "Image 2", "first frame", "last frame", "the scene begins with" or "ending on" an image, unless the reference style for this tool below explicitly asks for @Image numbers; the tool already holds the frames, so describe only what happens on screen.
-- If spoken dialogue is allowed, write short natural lines as SPEAKER (tone): "line", strictly inside the DENSITY BUDGET (about 2 spoken words per second of clip, with pauses), never more speech than the clip allows, never repeating lines already spoken; continue the conversation naturally.
+- If spoken dialogue is allowed, write short natural lines as SPEAKER (tone): "line", strictly inside the DENSITY BUDGET (about 2 spoken words per second of clip, with pauses), never more speech than the clip allows, never repeating lines already spoken; continue the conversation naturally. MANDATORY VERBATIM EMBED: You MUST write the exact quoted spoken line verbatim inside prompt_en (e.g. METIN (calm, low): "Sadece nefes al.") — NEVER summarize speech as "delivers his line" or "speaks softly" without quoting the exact words! If STORY OF THE SCENE or SHOTS IN THIS PART already gives a quoted dialogue line, use that EXACT line verbatim instead of inventing a different one.
 - Comedy and story beats: when dialogue is allowed, give the setup a line (what is wanted or expected) and the payoff a punchline or a big reaction, inside the DENSITY BUDGET; never leave the setup unexplained.
 - Obey the DENSITY BUDGET for shots and camera changes: fewer, longer shots read better than many quick cuts; keep every character's face and voice stable.
 ${(m.kind === "first" || m.kind === "firstlast") && hasStartFrame ? `- I2V MOTION-FIRST DISCIPLINE (CRITICAL — THE TOOL ALREADY RECEIVES THE FIRST FRAME): Do NOT waste words re-describing static outfits, hair, or decor already visible in the first frame. Focus prompt_en on physical motion, subject travel direction, camera movement, facial micro-expressions, and EXPLICIT MOTION ENDPOINTS (e.g. "walks from frame-left to the wooden bar counter on frame-right, then comes to a natural stop and rests one hand on the counter") so motion completes cleanly without looping or drifting.
@@ -12881,19 +12915,38 @@ Return ONLY JSON: {"title_tr":"short Turkish title","prompt_en":"the full prompt
     const prompt0 = String(r?.prompt_en || "").trim();
     need(prompt0, `Parça ${g.k + 1} için AI prompt döndürmedi.`);
     const core0 = prompt0.split(VOICE_LOCK_SPLIT)[0].trim(), coreSafe0 = core0.split(/("[^"]*")/).map((x, j) => j % 2 ? x : applySafeSwaps(x)).join("");
-    /* V70.0 Pre-Flight Silence Lock: Sessiz planda uydurma diyaloğu deterministik olarak temizle */
+    /* V70.0 Pre-Flight Silence Lock + Empty-Set Strip + Verbatim Dialogue Guard */
     let coreGuarded = coreSafe0;
+    if ((S.cast && S.cast.length > 0) || S.bible.loc?.figMode === "crowded") {
+      coreGuarded = stripEmptySetClauses(coreGuarded);
+    }
+    const safeDialogueArr = speakOn && Array.isArray(r.dialogue) ? r.dialogue.slice(0, 30) : [];
     if (!speakOn) {
       coreGuarded = coreGuarded.replace(/\b[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜa-zçğıöşü0-9_ -]{1,24}\s*(?:\([^)]{1,80}\))?\s*:\s*"[^"]*"/g, "").replace(/\s{2,}/g, " ").trim();
       if (!/lips closed|zero spoken dialogue|silent/i.test(coreGuarded)) {
         coreGuarded += " Strictly silent visual performance, lips closed, zero spoken dialogue.";
+      }
+    } else if (safeDialogueArr.length > 0) {
+      const lowerCore = coreGuarded.toLowerCase();
+      const missingDlgs = safeDialogueArr.filter((d) => {
+        const ln = String(d?.line || "").trim();
+        return ln.length >= 2 && !lowerCore.includes(ln.toLowerCase());
+      });
+      if (missingDlgs.length > 0) {
+        const dlgInject = missingDlgs.map((d) => `${String(d.speaker || "SPEAKER").trim()}: "${String(d.line).trim()}"`).join(" ");
+        if (/\nAudio:/i.test(coreGuarded)) {
+          coreGuarded = coreGuarded.replace(/\nAudio:/i, `\n${dlgInject}\nAudio:`);
+        } else if (/\sAudio:/i.test(coreGuarded)) {
+          coreGuarded = coreGuarded.replace(/\sAudio:/i, ` ${dlgInject} Audio:`);
+        } else {
+          coreGuarded = `${coreGuarded} ${dlgInject}`.trim();
+        }
       }
     }
     const coreSafe = speakOn ? applyVoiceTags(coreGuarded, S.cast, S.bible.voiceModes) : coreGuarded;
     const prompt = vLock ? `${coreSafe}
 
 ${vLock}` : coreSafe;
-    const safeDialogueArr = speakOn && Array.isArray(r.dialogue) ? r.dialogue.slice(0, 30) : [];
     const rec = { at: Date.now(), k: g.k, n: segs.length, start: g.start, end: g.end, toNext: g.toNext, ext: !!g.ext, clip, sceneTitle: S.bible.title, platform: plat.name, model: plat.model, mode: m.tr, ratio: platRatio, res: resol, audio, multishot: plat.multishot ? multishot : false, slots: sl.filter((x) => x.a).map((x) => `${x.role} → ${x.a.name || "görsel"}`), slotIds: sl.filter((x) => x.a?.url).map((x) => ({ id: x.a.id, role: x.role, kind: x.sheet ? "pafta" : x.cast ? x.cast.face ? "face" : "identity" : x.a?.id === emptySet?.id ? "set" : x.a?.id === outfitCard?.id ? "outfit" : x.key || "ref", name: x.cast ? x.cast.name : "" })), title: String(r.title_tr || `Parça ${g.k + 1}`), prompt, negative: String(r.negative_en || neg), beats: Array.isArray(r.beats) ? r.beats.slice(0, 20) : [], dialogue: safeDialogueArr };
     setVRes((v) => {
       const pr = v[plat.id] || { segs: {} };
@@ -13293,13 +13346,7 @@ CAST: ${S.cast.map((c) => c.ad).join(", ")}`;
     return scRecs.map((x) => x.prompt).join("\n").trim();
   };
 
-  const planModeOf = (sc) => {
-    if (sc?.vmodeOverride?.[plat.id]) {
-      const ov = plat.modes.find((m) => m.id === sc.vmodeOverride[plat.id]);
-      if (ov) return ov;
-    }
-    return isGlobalAutoMode ? resolveAutoVideoMode(sc, plat) : (plat.modes.find((m) => m.id === sc?.vmode?.[plat.id]) || mode);
-  };
+  /* planModeOf unified above with mode */
 
   const extractRefPromptFromVideo = async (targetSc, pIdx = 0) => {
     const sc = targetSc || S.bible;
@@ -13327,7 +13374,7 @@ Return strict JSON ONLY: {"start_prompt_en":"...","end_prompt_en":"...","summary
       const propsStill = sc.propLock?.en || sc.propLock?.tr || "";
       const atmoStill = [atmoLockOf(sc), sc.loc?.colorBridgeEn].filter(Boolean).join(" | ");
       const facingStill = resolvePlanFacing(sc);
-      const bpStill = [sc.loc?.blueprint360?.shared_dna && `Shared DNA: ${sc.loc.blueprint360.shared_dna}`, sc.loc?.blueprint360?.[facingStill] && `${facingStill.toUpperCase()} view: ${sc.loc.blueprint360[facingStill]}`].filter(Boolean).join(" | ");
+      const bpStill = [sc.loc?.blueprint360?.shared_dna && `Shared DNA: ${stripEmptySetClauses(sc.loc.blueprint360.shared_dna)}`, sc.loc?.blueprint360?.[facingStill] && `${facingStill.toUpperCase()} view: ${stripEmptySetClauses(sc.loc.blueprint360[facingStill])}`].filter(Boolean).join(" | ");
       const prevScStill = prevSceneOf(S.scenes || [], sc);
       const prevStillTxt = prevScStill ? `PREVIOUS PLAN CLOSING STATE (${prevScStill.loc?.id === sc.loc?.id ? "SAME LOCATION" : "PREV LOCATION"}): closes=${prevScStill.episode?.closes || ""} | state=${prevScStill.stateLedger || ""} | blocking=${typeof prevScStill.blocking === "string" ? prevScStill.blocking : ""}` : "";
       const camLockTxt = [
@@ -17096,9 +17143,9 @@ CURRENT PROMPT: ${a.prompt}`, [base], false, spatialSys, sig);
         (bible.castLock?.ids?.length || bible.castLock?.free?.length) && `- CAST: ${[bible.castLock.ids?.length ? bible.castLock.ids.map((id) => chars.find((c) => c.id === id)?.ad || id).join(", ") : "", ...(bible.castLock.free || [])].filter(Boolean).join(" + ")}.`
       ].filter(Boolean).join("\n");
     }
-    const bpDna = extra.hasLocRef ? "" : (bible.loc?.blueprint360?.shared_dna || "");
+    const bpDna = extra.hasLocRef ? "" : stripEmptySetClauses(bible.loc?.blueprint360?.shared_dna || "");
     const effFacing = extra.activeFacing || (bible.locFacing && bible.locFacing !== "auto" ? bible.locFacing : "");
-    const bpAng = (extra.hasLocRef || extra.skipDupFields) ? "" : (effFacing ? bible.loc?.blueprint360?.[effFacing] : "");
+    const bpAng = (extra.hasLocRef || extra.skipDupFields) ? "" : (effFacing ? stripEmptySetClauses(bible.loc?.blueprint360?.[effFacing] || "") : "");
     const set = extra.hasLocRef
       ? [String(bible.loc?.en || p.location || "").slice(0, 160)].filter(Boolean)
       : [bible.loc?.en || p.location, bpDna, bpAng, ...(sm.environment_anchors || []).map((x) => x.name)].filter((x, i, a) => x && a.indexOf(x) === i);
